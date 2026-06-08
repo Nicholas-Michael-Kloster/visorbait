@@ -1,0 +1,22 @@
+{
+  "version": "0.1",
+  "updated": "2026-06-07",
+  "fleets": [
+    {
+      "name": "AS63949",
+      "description": "Akamai/Linode/Aliyun residential-range honeypot fleet. Emits identical bait JSON containing the shared crypt salt 'wW0sffoqsk.EM' and a 'VULNERABLE -version' marker across many probe endpoints. Mimics DizqueTV plus whatever surface the scanner is fingerprinting (Ray Dashboard, MLflow, generic /api/version).",
+      "markers": [
+        "wW0sffoqsk.EM",
+        "VULNERABLE -version",
+        "dizquetv"
+      ],
+      "body_hashes": [],
+      "asns": [
+        "AS63949"
+      ],
+      "ips": [],
+      "source": "nuclide-research (Ray Dashboard sweep, 2026-06-07)",
+      "codified": "2026-06-07"
+    }
+  ]
+}
