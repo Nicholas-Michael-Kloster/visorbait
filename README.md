@@ -1,164 +1,124 @@
-<h1 align="center">visorbait</h1>
+# visorbait
 
-<h4 align="center">Canonical honeypot intelligence for AI/ML infrastructure scanners.</h4>
+**Deterministic honeypot fleet classifier and embedded signature database for AI and ML infrastructure scanners.**
 
-<p align="center">
-  <a href="https://github.com/Nicholas-Michael-Kloster/visorbait/releases"><img src="https://img.shields.io/github/v/release/nuclide-research/visorbait?style=flat-square" alt="release"></a>
-  <a href="https://github.com/Nicholas-Michael-Kloster/visorbait/blob/main/LICENSE"><img src="https://img.shields.io/github/license/nuclide-research/visorbait?style=flat-square" alt="license"></a>
-  <a href="https://golang.org"><img src="https://img.shields.io/badge/go-1.22%2B-00ADD8?style=flat-square&logo=go" alt="go"></a>
-  <a href="https://nuclide-research.com"><img src="https://img.shields.io/badge/by-NuClide-blue?style=flat-square" alt="NuClide"></a>
-</p>
+Honeypot fleets mimic open ML dashboards and return identical bait payloads across thousands of probe ports, polluting verified-finding ledgers. `visorbait` provides a single Go CLI with an embedded `data/fleets.json` signature database and a four-signal classifier so scanners filter known bait before recording findings.
 
-<p align="center">
-  <a href="#features">Features</a> •
-  <a href="#installation">Installation</a> •
-  <a href="#use">Use</a> •
-  <a href="#classifier-model">Classifier</a> •
-  <a href="#integration-python-bridge">Python bridge</a> •
-  <a href="#scope">Scope</a>
-</p>
+```text
++-------------------------------------------------------------------+
+|  INPUT: response body / stdin | optional --ip | optional --asn    |
+|         OR live URL via `visorbait check --url <url>` (1 GET)     |
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|  Signature DB: ~/.visorbait/fleets.json (override)                |
+|                else embedded data/fleets.json (1 seeded fleet)    |
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|  4-Signal Classifier:                                             |
+|  body SHA-256 [high] | IP [high] | >=2 markers [medium] | ASN [low]|
++---------------------------------+---------------------------------+
+                                  |
+                                  v
++-------------------------------------------------------------------+
+|  OUTPUT: text (exit 0 match / 1 clean) OR --json (object / null)  |
++-------------------------------------------------------------------+
+```
+
+## Quick Start
+
+Requires Go 1.22 or later.
+
+```bash
+git clone https://github.com/Nicholas-Michael-Kloster/visorbait.git
+cd visorbait && go build -o visorbait .
+./visorbait list
+```
+
+Classify offline response bodies or check a single authorized endpoint:
+
+```bash
+# Offline classification from stdin (zero network calls)
+printf '{"salt":"wW0sffoqsk.EM","msg":"VULNERABLE -version"}' | ./visorbait classify --body-file -
+# HONEYPOT AS63949 [medium]  reasons: markers=2/3
+
+# Structured JSON output with ASN signal
+printf '{"salt":"wW0sffoqsk.EM","msg":"VULNERABLE -version"}' | ./visorbait classify --body-file - --asn AS63949 --json
+# {"fleet":"AS63949","confidence":"medium","reasons":["markers=2/3","asn-match"]}
+
+# Seed a newly observed fleet into ~/.visorbait/fleets.json
+./visorbait seed --name DEMO-FLEET --body-file captured.txt --markers "marker-a,marker-b" --desc "Observed bait"
+
+# Single HTTP GET check (authorized targets only)
+./visorbait check --url http://198.51.100.42:12207/api/version
+```
+
+Or install with Go:
+
+```bash
+go install github.com/Nicholas-Michael-Kloster/visorbait@latest
+```
+
+## Classifier Model
+
+`classify` evaluates every fleet entry in order and returns the first match with its highest triggered confidence level:
+
+| Signal | Reason Tag | Confidence |
+| :--- | :--- | :--- |
+| Exact SHA-256 of response body matches `body_hashes` | `body-hash-exact` | `high` |
+| Candidate IP matches `ips` | `ip-known` | `high` |
+| At least 2 substrings from `markers` co-occur in body | `markers=K/N` | `medium` |
+| Candidate ASN matches `asns` (case-insensitive) | `asn-match` | `low` |
+
+**Exit code contract:**
+- Plain text `classify`: exits `0` on honeypot match, `1` on clean (`no match`), `2` on I/O or usage error.
+- `--json` `classify`: prints a JSON match object or `null` and exits `0` (`2` on error).
+
+## Python Bridge
+
+`bridge.py` wraps the compiled Go binary over `stdin`/`stdout` with zero external Python dependencies:
+
+```python
+from bridge import is_honeypot
+
+match = is_honeypot(response_body, ip="203.0.113.10", asn="AS63949")
+if match is not None:
+    print(f"skip honeypot {match['fleet']} ({match['confidence']})")
+```
+
+## Failure Boundaries (What Is Not Claimed)
+
+- **Seeded coverage:** The embedded `data/fleets.json` ships with one documented fleet (`AS63949`, 3 markers, 1 ASN). Operators add local fleets via `visorbait seed` or by editing `~/.visorbait/fleets.json`.
+- **Two-marker threshold:** A single marker substring in a response body does not trigger a match; at least two distinct markers from the same fleet must co-occur unless an exact SHA-256, IP, or ASN signal matches.
+- **Body read cap on `check`:** `visorbait check` reads at most 32 KiB of the HTTP response body from a single GET request and performs zero authentication or exploit steps.
+- **Silent fallback in `bridge.py`:** `is_honeypot()` returns `None` if the `visorbait` binary is not on `PATH` or times out.
+
+## Verification
+
+```bash
+go vet ./...
+go test -race ./...
+python3 -m py_compile bridge.py
+```
+
+## Authorized Use & Scope
+
+`classify`, `list`, and `seed` run offline with zero network calls. Only point `visorbait check` at hosts you own or have explicit written authorization to assess. Non-clinical computational security tooling only (`advisory_only=True`, `clinical_action_authorized=False`).
+
+## Related Tools
+
+- [aimap](https://github.com/Nicholas-Michael-Kloster/aimap) - AI/ML infrastructure fingerprint and deep-enumeration scanner
+- [VisorBishop](https://github.com/Nicholas-Michael-Kloster/VisorBishop) - AI observability tier fingerprinter
+- [VisorGraph](https://github.com/Nicholas-Michael-Kloster/VisorGraph) - cert-pivot and topology recon graph engine
+- [spectral](https://github.com/Nicholas-Michael-Kloster/spectral) - deterministic AI/LLM artifact scanner
+
+## License
+
+[MIT](LICENSE)
 
 ---
 
-visorbait is a Go CLI and shared signature database for known honeypot fleets. Subscriber model: maintain one signature DB so every recon tool can filter bait responses before promoting them to a "verified unauth" finding. Saves every operator from re-discovering the same fleets one platform sweep at a time.
-
-The inverse of VirusTotal. Instead of "is this thing malware?" the question is "is this thing fake infrastructure pretending to be the platform I am scanning for?" Part of the NuClide Visor* tool lineup (VisorRoam, VisorCAS, VisorLog, VisorGraph, VisorPlus, VisorScuba, VisorAgent).
-
-# Features
-
-- Shared honeypot-fleet signature database, embedded in the binary
-- AS63949 (Akamai/Linode/Aliyun residential) fleet seeded by default: shared crypt salt `wW0sffoqsk.EM`, three reusable bait markers
-- Four-signal classifier: body hash, IP list, marker-substring co-occurrence, ASN match
-- Per-classification confidence (`high`, `medium`, `low`) with the matched reasons inline
-- Exit code 0 on honeypot match, 1 on clean. Pipeline-composable
-- `classify` (from body or stdin), `check` (live single-GET URL), `seed` (add a fleet), `list` (inspect DB)
-- User-local DB at `~/.visorbait/fleets.json` shadows the embedded one. Edit it directly to add ASN ranges, IP lists, hashes
-- Python bridge (`bridge.py`) for scanners that want to call out via subprocess
-
-# Installation
-
-Requires Go 1.22+.
-
-```bash
-go install -v github.com/Nicholas-Michael-Kloster/visorbait@latest
-```
-
-Or build from source:
-
-```bash
-git clone https://github.com/Nicholas-Michael-Kloster/visorbait ~/visorbait
-cd ~/visorbait && go build -o visorbait .
-```
-
-# Use
-
-### Classify a body
-
-```console
-$ cat suspicious-response.json | visorbait classify --body-file -
-HONEYPOT AS63949 [medium]  reasons: markers=3/3
-
-$ visorbait classify --body-file body.txt --asn AS63949 --json
-{"fleet":"AS63949","confidence":"high","reasons":["markers=3/3","asn-match"]}
-```
-
-Exit code is 0 on match, 1 on no-match. Compose with shell:
-
-```bash
-if visorbait classify --body-file body.txt > /dev/null; then
-  echo "skip: honeypot"
-fi
-```
-
-### Check a live URL (single GET)
-
-```console
-$ visorbait check --url http://198.51.100.42:12207/api/version
-http://198.51.100.42:12207/api/version -> 200  HONEYPOT AS63949 [medium]
-  reasons: markers=3/3
-```
-
-### Inspect the signature DB
-
-```console
-$ visorbait list
-visorbait DB version=0.1 updated=2026-06-07  1 fleet(s)
-
-  AS63949
-    Akamai/Linode/Aliyun residential-range honeypot fleet. Emits identical
-    bait JSON containing the shared crypt salt 'wW0sffoqsk.EM' and a
-    'VULNERABLE -version' marker across many probe endpoints.
-    markers=3  body_hashes=0  ips=0  asns=1
-```
-
-### Seed a new fleet
-
-```console
-$ visorbait seed --name FOO-FLEET --body-file captured-bait.txt \
-                 --markers "honeypot-string-1,honeypot-string-2" \
-                 --desc "Found during MLflow sweep, 2026-XX-XX" \
-                 --source "your-handle"
-seeded FOO-FLEET (hash=...) into ~/.visorbait/fleets.json
-```
-
-# Classifier model
-
-A body is classified as a honeypot when any of:
-
-| Signal | Confidence |
-|--------|------------|
-| Body sha256 exact-matches a known bait hash | **high** |
-| Candidate IP is in a known honeypot IP list | **high** |
-| 2+ marker substrings co-occur in the body | **medium** |
-| Candidate ASN matches a fleet ASN (no body signal) | **low** |
-
-Falsifiability: a clean body returns null. The exit code lets shell scripts gate on match status.
-
-# Integration: Python bridge
-
-Scanners written in Python can call visorbait via subprocess:
-
-```python
-import subprocess, json
-
-def is_honeypot(body: str, ip: str = "", asn: str = "") -> dict | None:
-    p = subprocess.run(
-        ["visorbait", "classify", "--body-file", "-",
-         "--ip", ip, "--asn", asn, "--json"],
-        input=body, capture_output=True, text=True, timeout=5,
-    )
-    if p.returncode == 1:
-        return None
-    return json.loads(p.stdout)
-```
-
-See `bridge.py` for the canonical helper.
-
-# Contributing a fleet signature
-
-If you encounter a honeypot fleet in your own sweeps:
-
-1. Capture a representative bait body (`curl -sk URL > captured.txt`)
-2. Identify the markers: substrings that distinguish the family from legitimate responses (shared salt, fake credential lines, signature error strings, distinctive port distribution)
-3. `visorbait seed --name <FLEET-NAME> --body-file captured.txt --markers "..."`
-4. Submit a PR with the updated `data/fleets.json`
-
-# Why this exists
-
-During a NuClide sweep of Ray Dashboards, all seven "open Ray Dashboard" candidates that responded turned out to be honeypots from the AS63949 fleet, the same fleet documented in prior NuClide research. Without a shared filter, every scanner re-learns the fleet from scratch and risks notifying the wrong abuse contact. Codifying honeypot signatures keeps the verified-finding ledger honest.
-
-# Scope
-
-visorbait classifies HTTP response bodies and live URLs against an embedded honeypot signature DB. `check` makes one HTTP GET per URL. `classify` makes zero network calls. `seed` writes to the user-local DB at `~/.visorbait/fleets.json`. No authentication, no POSTs, no exploits. Only point `check` at hosts you own or have explicit written authorization to assess.
-
-# Our other projects
-
-- [aimap](https://github.com/Nicholas-Michael-Kloster/aimap) — AI/ML infrastructure fingerprint scanner
-- [scanner](https://github.com/nuclide-research/scanner) — active-banner stage between passive discovery and deep enumeration
-- [VisorLog](https://github.com/nuclide-research/visorlog) — finding ledger and ingest pipeline
-- [VisorCAS](https://github.com/nuclide-research/VisorCAS) — content-addressed false-positive ledger
-- [VisorGraph](https://github.com/Nicholas-Michael-Kloster/VisorGraph) — cert-pivot to operator attribution
-
-# License
-
-MIT. Part of the NuClide toolchain. Contact: [nuclide-research.com](https://nuclide-research.com)
+*Nuclide Research |||*

@@ -1,4 +1,4 @@
-// visorbait — canonical honeypot intelligence for AI/ML infra scanners.
+// visorbait - canonical honeypot intelligence for AI/ML infra scanners.
 //
 // Subscriber model: maintain a shared signature DB of known honeypot
 // fleets. Any recon tool checks a candidate's response body / IP / ASN
@@ -303,12 +303,12 @@ func cmdSeed(args []string) {
 			ms = append(ms, strings.TrimSpace(m))
 		}
 	}
-	new := Fleet{
+	entry := Fleet{
 		Name: *name, Description: *desc,
 		Markers: ms, BodyHashes: []string{hash},
 		Source: *source, Codified: time.Now().UTC().Format("2006-01-02"),
 	}
-	db.Fleets = append(db.Fleets, new)
+	db.Fleets = append(db.Fleets, entry)
 	db.Updated = time.Now().UTC().Format("2006-01-02")
 	if err := saveDB(db); err != nil {
 		fmt.Fprintln(os.Stderr, "save fail:", err)

@@ -1,5 +1,5 @@
 """
-visorbait Python bridge — call the Go binary from a Python scanner.
+visorbait Python bridge - call the Go binary from a Python scanner.
 
 Usage:
     from bridge import is_honeypot

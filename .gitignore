@@ -1,3 +1,6 @@
 visorbait
 *.test
 *.out
+
+__pycache__/
+*.pyc
